@@ -135,9 +135,23 @@
       countrySearch: true,
       countryOrder: ru ? ['ru', 'kz', 'ua', 'by', 'id', 'ae', 'th', 'ge', 'il', 'de'] : ['au', 'sg', 'my', 'gb', 'de', 'it', 'fr', 'es', 'nl', 'us'],
       autoPlaceholder: 'aggressive',
-      validationNumberType: null,
+      // WhatsApp = mobile: max length and validity by the mobile plan (with null, strictMode allowed e.g. 10 digits for +380)
+      validationNumberType: 'MOBILE',
       useFullscreenPopup: false,
       loadUtilsOnInit: ITI + 'js/utils.js'
+    });
+    // strictMode in intl-tel-input 24 only filters key presses. Paste, autofill and Android keyboards (key "Unidentified")
+    // can still overfill the number, so after any input trim the national part to the country's mobile maximum.
+    phoneInput.addEventListener('input', () => {
+      const utils = window.intlTelInput.utils, max = iti.maxCoreNumberLength;
+      if (!utils || !max || phoneInput.value.includes('+')) return;
+      const { iso2, dialCode } = iti.getSelectedCountryData();
+      if (!iso2 || !dialCode) return;
+      const core = digits => utils.getCoreNumber('+' + dialCode + digits, iso2).length;
+      let digits = phoneInput.value.replace(/\D/g, '');
+      if (core(digits) <= max) return;
+      while (digits && core(digits) > max) digits = digits.slice(0, -1);
+      iti.setNumber('+' + dialCode + digits);
     });
   }
   el('lead-dialog').addEventListener('cancel', event => {
