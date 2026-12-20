@@ -135,7 +135,8 @@
       countrySearch: true,
       countryOrder: ru ? ['ru', 'kz', 'ua', 'by', 'id', 'ae', 'th', 'ge', 'il', 'de'] : ['au', 'sg', 'my', 'gb', 'de', 'it', 'fr', 'es', 'nl', 'us'],
       autoPlaceholder: 'aggressive',
-      // WhatsApp = mobile: max length and validity by the mobile plan (with null, strictMode allowed e.g. 10 digits for +380)
+      // WhatsApp only, so mobile numbers only: max length by the mobile plan (null = any type let through e.g. 10 digits
+      // for +380, where real numbers have 9); validity is checked in validate()
       validationNumberType: 'MOBILE',
       useFullscreenPopup: false,
       loadUtilsOnInit: ITI + 'js/utils.js'
@@ -171,7 +172,9 @@
       if (name) bad = name.value.trim().length < 2;
       if (email) bad = !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.value.trim());
       if (tel) {
-        let v = iti && iti.isValidNumber();
+        // isValidNumber() in intl-tel-input 24 only checks the length; check the real numbering plan and require a mobile
+        let v = iti && iti.isValidNumberPrecise();
+        if (v) { const t = iti.getNumberType(), types = window.intlTelInput.utils.numberType; v = t === types.MOBILE || t === types.FIXED_LINE_OR_MOBILE; }
         if (v === null || v === undefined) v = tel.value.replace(/\D/g, '').length >= 7;
         bad = !v;
       }
