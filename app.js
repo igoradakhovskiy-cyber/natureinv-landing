@@ -141,22 +141,49 @@
       useFullscreenPopup: false,
       loadUtilsOnInit: ITI + 'js/utils.js'
     });
-    // strictMode in intl-tel-input 24 only filters key presses, so paste, autofill and Android keyboards (key "Unidentified")
-    // are tidied after the fact: a full international number ("+48 538 568 280") goes through setNumber(), which picks the
-    // country and moves the code out of the field (otherwise it shows "+48 +48 538…"); then the national part is trimmed
-    // to the country's mobile maximum.
-    let tidying = false;
+    // strictMode in intl-tel-input 24 only filters key presses, so pasted text, autofill and Android keyboards
+    // (key "Unidentified") are handled here.
+    // beforeinput: inserted text is cut down to digits and a leading "+" before the library sees it (pasted words,
+    // "tel:", a "+" in the middle would otherwise reach the field or switch the country); a pasted full number with
+    // "+" replaces what is in the field.
+    // input: whatever still got through (autofill, input that can't be cancelled) is cleaned the same way; a full
+    // international number ("+48 538 568 280") goes through setNumber(), which picks the country and moves the code
+    // out of the field (otherwise it shows "+48 +48 538…"); then the national part is trimmed to the mobile maximum.
+    const phoneChars = text => { const kept = text.replace(/[^\d+]/g, ''); return (kept.startsWith('+') ? '+' : '') + kept.replace(/\+/g, ''); };
+    const hasJunk = text => /[^\d\s+\-().]/.test(text) || /.\+/.test(text.trim());
+    let tidying = false, lastCountry = '';
+    phoneInput.addEventListener('beforeinput', e => {
+      const current = iti.getSelectedCountryData().iso2;
+      if (current) lastCountry = current;
+      if (!e.cancelable || !e.inputType || !e.inputType.startsWith('insert')) return;
+      const text = e.data != null ? e.data : (e.dataTransfer ? e.dataTransfer.getData('text/plain') : null);
+      if (text == null) return;
+      const clean = phoneChars(text), replaceAll = clean.length > 1 && clean.startsWith('+');
+      if (!hasJunk(text) && !(replaceAll && phoneInput.value.trim())) return;
+      e.preventDefault();
+      if (!clean) return;
+      const start = replaceAll ? 0 : phoneInput.selectionStart, end = replaceAll ? phoneInput.value.length : phoneInput.selectionEnd;
+      const insert = replaceAll || start === 0 ? clean : clean.replace(/\+/g, '');
+      if (!insert) return;
+      phoneInput.setRangeText(insert, start, end, 'end');
+      phoneInput.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: insert }));
+    });
     phoneInput.addEventListener('input', () => {
-      const utils = window.intlTelInput.utils;
-      if (tidying || !utils) return;
+      if (tidying) return;
       tidying = true;
       try {
-        if (phoneInput.value.includes('+')) iti.setNumber(phoneInput.value.trim());
+        let value = phoneInput.value, cleaned = false;
+        if (hasJunk(value)) { value = phoneChars(value); phoneInput.value = value; cleaned = true; }
+        const utils = window.intlTelInput.utils;
+        if (!utils) return;
+        if (value.includes('+')) { iti.setNumber(value); cleaned = false; }
+        else if (!iti.getSelectedCountryData().iso2 && lastCountry) iti.setCountry(lastCountry);
         const max = iti.maxCoreNumberLength, { iso2, dialCode } = iti.getSelectedCountryData();
         if (!max || !iso2 || !dialCode || phoneInput.value.includes('+')) return;
         const core = digits => utils.getCoreNumber('+' + dialCode + digits, iso2).length;
         let digits = phoneInput.value.replace(/\D/g, '');
-        if (core(digits) <= max) return;
+        if (!digits) { phoneInput.value = ''; return; }
+        if (core(digits) <= max && !cleaned) return;
         while (digits && core(digits) > max) digits = digits.slice(0, -1);
         iti.setNumber('+' + dialCode + digits);
       } finally { tidying = false; }
