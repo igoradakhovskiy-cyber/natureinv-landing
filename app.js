@@ -141,18 +141,25 @@
       useFullscreenPopup: false,
       loadUtilsOnInit: ITI + 'js/utils.js'
     });
-    // strictMode in intl-tel-input 24 only filters key presses. Paste, autofill and Android keyboards (key "Unidentified")
-    // can still overfill the number, so after any input trim the national part to the country's mobile maximum.
+    // strictMode in intl-tel-input 24 only filters key presses, so paste, autofill and Android keyboards (key "Unidentified")
+    // are tidied after the fact: a full international number ("+48 538 568 280") goes through setNumber(), which picks the
+    // country and moves the code out of the field (otherwise it shows "+48 +48 538…"); then the national part is trimmed
+    // to the country's mobile maximum.
+    let tidying = false;
     phoneInput.addEventListener('input', () => {
-      const utils = window.intlTelInput.utils, max = iti.maxCoreNumberLength;
-      if (!utils || !max || phoneInput.value.includes('+')) return;
-      const { iso2, dialCode } = iti.getSelectedCountryData();
-      if (!iso2 || !dialCode) return;
-      const core = digits => utils.getCoreNumber('+' + dialCode + digits, iso2).length;
-      let digits = phoneInput.value.replace(/\D/g, '');
-      if (core(digits) <= max) return;
-      while (digits && core(digits) > max) digits = digits.slice(0, -1);
-      iti.setNumber('+' + dialCode + digits);
+      const utils = window.intlTelInput.utils;
+      if (tidying || !utils) return;
+      tidying = true;
+      try {
+        if (phoneInput.value.includes('+')) iti.setNumber(phoneInput.value.trim());
+        const max = iti.maxCoreNumberLength, { iso2, dialCode } = iti.getSelectedCountryData();
+        if (!max || !iso2 || !dialCode || phoneInput.value.includes('+')) return;
+        const core = digits => utils.getCoreNumber('+' + dialCode + digits, iso2).length;
+        let digits = phoneInput.value.replace(/\D/g, '');
+        if (core(digits) <= max) return;
+        while (digits && core(digits) > max) digits = digits.slice(0, -1);
+        iti.setNumber('+' + dialCode + digits);
+      } finally { tidying = false; }
     });
   }
   el('lead-dialog').addEventListener('cancel', event => {
